@@ -15,10 +15,11 @@ import {
   readU64Rows,
   resolveColumn,
 } from "./column.js";
-import { inspectLanceFile } from "./file.js";
+import { type InspectedLanceFile, inspectLanceFile } from "./file.js";
 import {
   decodePositions,
   decodePosting,
+  describeFtsIndexes,
   inGroups,
   type LanceRowLiveness,
   PostingCursor,
@@ -633,6 +634,41 @@ describe("review: memory accounting gaps and deleted rows", () => {
     expect(roomy.context.availableMemoryBytes).toBe(1 << 24);
   });
 
+  it("stops planning a multi-page range when the next page cannot be admitted", async () => {
+    const store = memoryStore();
+    const context = contextFor(store, 1024);
+    const rowCount = 10_000;
+    const file: InspectedLanceFile = {
+      path: "pages.lance",
+      fileSize: rowCount * 4 + 1,
+      fields: [],
+      schemaMetadata: {},
+      globalBuffers: [],
+      rowCount,
+      columns: [
+        {
+          bufferOffsets: [],
+          bufferSizes: [],
+          pages: Array.from({ length: rowCount }, (_, rowStart) => ({
+            bufferOffsets: [rowStart * 4],
+            bufferSizes: [4],
+            length: 1,
+            priority: 0,
+            rowStart,
+            encoding: { kind: "flat", bitsPerValue: 32, bufferIndex: 0, bufferType: 0 },
+          })),
+        },
+      ],
+    };
+    await expect(
+      readU32Ranges(context, file, 0, [{ start: 0, end: rowCount }]),
+    ).rejects.toMatchObject(BUDGET);
+    expect(context.stats.pages.size).toBeGreaterThan(0);
+    expect(context.stats.pages.size).toBeLessThan(rowCount);
+    expect(context.stats.rangeRequests).toBe(0);
+    expect(context.availableMemoryBytes).toBe(1024);
+  });
+
   it("charges read plans while they are live", async () => {
     // 2,000 one-row ranges of a 4-byte column: 8,000 payload bytes, but 2,000 planned requests
     // and 2,000 buffers. The peak has to include all three.
@@ -718,6 +754,48 @@ describe("review: memory accounting gaps and deleted rows", () => {
       }),
     ).rejects.toBe(refusal);
     expect(f.context.availableMemoryBytes).toBe(1 << 24);
+  });
+
+  it("admits wide directory tables before planning reads for their entries", async () => {
+    const store = memoryStore();
+    const globalBuffers = 64;
+    const bytes = new Uint8Array(globalBuffers * 16 + 40);
+    const footer = new DataView(bytes.buffer, bytes.length - 40);
+    footer.setUint32(24, globalBuffers, true);
+    footer.setUint16(34, 3, true);
+    bytes.set(new TextEncoder().encode("LANC"), bytes.length - 4);
+    await store.put("wide.lance", bytes);
+
+    const context = contextFor(store, 512);
+    await expect(inspectLanceFile(context, "wide.lance", bytes.length)).rejects.toMatchObject(
+      BUDGET,
+    );
+    // Only the footer tail should be requested before admission fails.
+    expect(context.stats.rangeRequests).toBe(1);
+    expect(context.availableMemoryBytes).toBe(512);
+  });
+
+  it("admits the file-size lookup before visiting manifest entries", async () => {
+    const { dataset } = await open("fts-inverted-v2.0.lance");
+    const source = (dataset as unknown as { options: Parameters<typeof describeFtsIndexes>[0] })
+      .options;
+    const [index] = source.indexMetadata ?? [];
+    if (index === undefined) throw new Error("Expected an inverted index");
+    let entriesVisited = 0;
+    const files = Array.from({ length: 1000 }, (_, i) => ({
+      get path() {
+        entriesVisited += 1;
+        return `part_${i}_docs.lance`;
+      },
+      sizeBytes: 1024,
+    }));
+    const context = contextFor(memoryStore(), 1024);
+    await expect(
+      describeFtsIndexes({ ...source, context, indexMetadata: [{ ...index, files }] }),
+    ).rejects.toMatchObject(BUDGET);
+    expect(entriesVisited).toBe(0);
+    expect(context.stats.rangeRequests).toBe(0);
+    expect(context.availableMemoryBytes).toBe(1024);
   });
 
   it("reserves index directories and the query plan against the operation", async () => {

@@ -92,34 +92,36 @@ interface PageSlice {
   requestOffset: number;
 }
 
-function splitByPage(
+/** Yield one page at a time after admitting its full read-plan entry. */
+function* splitByPage(
   context: LanceReadContext,
   file: InspectedLanceFile,
   column: number,
   range: RowRange,
-): PageSlice[] {
+  plan: MemoryReservation,
+  bytesPerSlice = REQUEST_BYTES,
+): Generator<PageSlice> {
   const pages = file.columns[column]?.pages;
   if (pages === undefined) corrupt("Lance column is missing");
   if (range.start < 0 || range.end < range.start) corrupt("Invalid Lance row range");
-  const out: PageSlice[] = [];
   let cursor = range.start;
   for (const [pageIndex, page] of pages.entries()) {
     const pageEnd = page.rowStart + page.length;
     if (pageEnd <= cursor) continue;
     if (page.rowStart > cursor) break;
+    plan.grow(bytesPerSlice);
     context.stats.pages.add(`${file.path}:${column}:${pageIndex}`);
     const to = Math.min(range.end, pageEnd);
-    out.push({
+    yield {
       page,
       from: cursor - page.rowStart,
       to: to - page.rowStart,
       requestOffset: cursor - range.start,
-    });
+    };
     cursor = to;
     if (cursor >= range.end) break;
   }
   if (cursor < range.end) corrupt("Lance row range is not covered by column pages");
-  return out;
 }
 
 /**
@@ -284,9 +286,8 @@ function planFixed(
   const requests: FixedRequest[] = [];
   for (const [target, range] of ranges.entries()) {
     if (range.end === range.start) continue;
-    for (const slice of splitByPage(context, file, column, range)) {
+    for (const slice of splitByPage(context, file, column, range, plan)) {
       const buffer = fixedPageBuffer(slice, bytesPerValue);
-      plan.grow(REQUEST_BYTES);
       requests.push({
         range: {
           offset: buffer.offset + slice.from * bytesPerValue,
@@ -408,9 +409,8 @@ async function readFixedRows<T>(
   try {
     const requests: Request[] = [];
     const planRun = (start: number, end: number): void => {
-      for (const slice of splitByPage(context, file, column, { start, end })) {
+      for (const slice of splitByPage(context, file, column, { start, end }, plan)) {
         const buffer = fixedPageBuffer(slice, codec.bytesPerValue);
-        plan.grow(REQUEST_BYTES);
         requests.push({
           range: {
             offset: buffer.offset + slice.from * codec.bytesPerValue,
@@ -555,7 +555,7 @@ export async function readListOffsets(
     const requests: Request[] = [];
     for (const [target, range] of ranges.entries()) {
       if (range.end === range.start) continue;
-      for (const slice of splitByPage(context, file, column, range)) {
+      for (const slice of splitByPage(context, file, column, range, plan)) {
         const encoding = slice.page.encoding;
         if (encoding.kind !== "list") unsupported("Lance column is not a Lance 2.0 list column");
         const flat = flatValues(encoding.offsets);
@@ -566,7 +566,6 @@ export async function readListOffsets(
         const first = slice.from === 0;
         const from = first ? 0 : slice.from - 1;
         if (slice.to * 8 > buffer.length) corrupt("Lance list offsets exceed their buffer");
-        plan.grow(REQUEST_BYTES);
         requests.push({
           target,
           slice,
@@ -646,7 +645,14 @@ export async function readBinaryRanges(
     const plans: Plan[] = [];
     for (const [target, range] of ranges.entries()) {
       if (range.end === range.start) continue;
-      for (const slice of splitByPage(context, file, column, range)) {
+      for (const slice of splitByPage(
+        context,
+        file,
+        column,
+        range,
+        planning,
+        REQUEST_BYTES + LOCATED_BYTES,
+      )) {
         const encoding = slice.page.encoding;
         if (encoding.kind !== "binary") unsupported("Lance column does not use binary encoding");
         const indices = flatValues(encoding.indices);
@@ -657,8 +663,6 @@ export async function readBinaryRanges(
         const first = slice.from === 0;
         const from = first ? 0 : slice.from - 1;
         if (slice.to * 8 > indexBuffer.length) corrupt("Lance binary offsets exceed their buffer");
-        // The plan, and the located payload range phase 1 derives from it.
-        planning.grow(REQUEST_BYTES + LOCATED_BYTES);
         plans.push({
           target,
           slice,

@@ -249,27 +249,41 @@ interface IndexConfig {
   partitionIds: number[];
 }
 
-/** Read `metadata.lance` (one small file) and describe the index without opening partitions. */
-async function readIndexConfig(
+/** Retained map entry and slot for a file-size lookup. Path strings are shared with the manifest. */
+const INDEX_FILE_SIZE_ENTRY_BYTES = 64;
+/** Space for decoded JSON, its parsed values, and the settings derived from them. */
+const INDEX_CONFIG_BYTES_PER_ENCODED_BYTE = 16;
+
+/** Keep file-size lookups and parsed settings charged while opening or describing the index. */
+async function withIndexConfig<T>(
   context: LanceReadContext,
   root: string,
   metadata: LanceIndexMetadata,
-): Promise<IndexConfig> {
-  const directory = `${root}/_indices/${metadata.uuid}`;
-  // The manifest records every index file's size, which saves a HEAD round trip per file.
-  const sizes = new Map(metadata.files.map((file) => [file.path, file.sizeBytes]));
-  // `metadata.lance` is only needed until its settings are parsed.
-  const metaDirectory = context.openReservation();
+  use: (config: IndexConfig) => T | Promise<T>,
+): Promise<T> {
+  const working = context.openReservation();
   try {
-    const meta = await inspectLanceFile(
-      context,
-      `${directory}/metadata.lance`,
-      sizes.get("metadata.lance"),
-      (bytes) => metaDirectory.grow(bytes),
-    );
-    return parseIndexConfig(directory, sizes, metadata, meta);
+    const directory = `${root}/_indices/${metadata.uuid}`;
+    // The manifest records every index file's size, which saves a HEAD round trip per file.
+    working.grow(metadata.files.length * INDEX_FILE_SIZE_ENTRY_BYTES);
+    const sizes = new Map<string, number>();
+    for (const file of metadata.files) sizes.set(file.path, file.sizeBytes);
+    const metaDirectory = context.openReservation();
+    let config: IndexConfig;
+    try {
+      const meta = await inspectLanceFile(
+        context,
+        `${directory}/metadata.lance`,
+        sizes.get("metadata.lance"),
+        (bytes) => metaDirectory.grow(bytes),
+      );
+      config = parseIndexConfig(directory, sizes, metadata, meta, working);
+    } finally {
+      metaDirectory.release();
+    }
+    return await use(config);
   } finally {
-    metaDirectory.release();
+    working.release();
   }
 }
 
@@ -278,14 +292,19 @@ function parseIndexConfig(
   sizes: ReadonlyMap<string, number>,
   metadata: LanceIndexMetadata,
   meta: InspectedLanceFile,
+  working: MemoryReservation,
 ): IndexConfig {
-  const schemaMetadata = decodeMetadata(meta.schemaMetadata);
-  const paramsJson = schemaMetadata.get("params");
-  const partitionsJson = schemaMetadata.get("partitions");
-  if (paramsJson === undefined || partitionsJson === undefined) {
+  const params = meta.schemaMetadata.params;
+  const partitions = meta.schemaMetadata.partitions;
+  if (params === undefined || partitions === undefined) {
     unsupported("Legacy single-partition Lance inverted indexes are not supported");
   }
-  const tokenSetFormat = schemaMetadata.get("token_set_format") ?? "arrow";
+  const format = meta.schemaMetadata.token_set_format;
+  working.grow(
+    (params.byteLength + partitions.byteLength + (format?.byteLength ?? 0)) *
+      INDEX_CONFIG_BYTES_PER_ENCODED_BYTE,
+  );
+  const tokenSetFormat = format === undefined ? "arrow" : decoder.decode(format);
   if (tokenSetFormat !== "fst") {
     unsupported("Lance inverted index uses a token set format other than fst", {
       format: tokenSetFormat,
@@ -300,8 +319,8 @@ function parseIndexConfig(
   return {
     directory,
     sizes,
-    tokenizer: parseTokenizerParams(paramsJson),
-    partitionIds: parsePartitionIds(partitionsJson),
+    tokenizer: parseTokenizerParams(decoder.decode(params)),
+    partitionIds: parsePartitionIds(decoder.decode(partitions)),
   };
 }
 
@@ -342,23 +361,21 @@ export async function describeFtsIndexes(options: Source): Promise<LanceFtsIndex
         error instanceof LakeqlError && error.code === "LAKEQL_UNSUPPORTED_LANCE_FEATURE"
           ? error.message
           : undefined;
-      let config: IndexConfig;
-      try {
-        config = await readIndexConfig(options.context, options.root, metadata);
-      } catch (error) {
+      return await withIndexConfig(options.context, options.root, metadata, ({ tokenizer }) => {
+        try {
+          assertSupportedAnalyzer(tokenizer);
+        } catch (error) {
+          const reason = unsupportedReason(error);
+          if (reason === undefined) throw error;
+          // Keep the persisted analyzer settings so callers can see why it is unsupported.
+          return describeIndex(metadata, column, tokenizer, reason);
+        }
+        return describeIndex(metadata, column, tokenizer, undefined);
+      }).catch((error: unknown) => {
         const reason = unsupportedReason(error);
         if (reason === undefined) throw error;
         return describeIndex(metadata, column, undefined, reason);
-      }
-      try {
-        assertSupportedAnalyzer(config.tokenizer);
-      } catch (error) {
-        const reason = unsupportedReason(error);
-        if (reason === undefined) throw error;
-        // Keep the persisted analyzer settings so callers can see why it is unsupported.
-        return describeIndex(metadata, column, config.tokenizer, reason);
-      }
-      return describeIndex(metadata, column, config.tokenizer, undefined);
+      });
     }),
   );
 }
@@ -394,38 +411,45 @@ export async function openFtsIndex(
       "Inverted index does not cover all active fragments; rebuild or optimize the index after appending or rewriting data",
     );
   }
-  const config = await readIndexConfig(context, options.root, metadata);
-  assertSupportedAnalyzer(config.tokenizer);
-  const { tokenizer } = config;
-  // Directories stay resident for the whole operation (and then in the shared cache), so each
-  // is charged to the operation before it is decoded: the partition table up front, and every
-  // file directory from its encoded size inside `inspectLanceFile`.
-  context.accountDecodedMemory(OPENED_INDEX_BYTES + config.partitionIds.length * PARTITION_BYTES);
-  // An index whose analyzer removed every token has no partitions and matches nothing.
-  const partitions: Partition[] = new Array(config.partitionIds.length);
-  await context.runTasks(config.partitionIds, async (id, i) => {
-    partitions[i] = await openPartition(context, config.directory, id, limits, config.sizes);
+  return await withIndexConfig(context, options.root, metadata, async (config) => {
+    assertSupportedAnalyzer(config.tokenizer);
+    const { tokenizer } = config;
+    // Directories stay resident for the whole operation (and then in the shared cache), so each
+    // is charged to the operation before it is decoded: the partition table up front, and every
+    // file directory from its encoded size inside `inspectLanceFile`.
+    const indexBytes =
+      OPENED_INDEX_BYTES +
+      textBytes(tokenizer.lanceTokenizer) +
+      textBytes(tokenizer.baseTokenizer) +
+      textBytes(tokenizer.language) +
+      (tokenizer.customStopWords?.reduce((bytes, word) => bytes + 8 + textBytes(word), 0) ?? 0);
+    context.accountDecodedMemory(indexBytes + config.partitionIds.length * PARTITION_BYTES);
+    // An index whose analyzer removed every token has no partitions and matches nothing.
+    const partitions: Partition[] = new Array(config.partitionIds.length);
+    await context.runTasks(config.partitionIds, async (id, i) => {
+      partitions[i] = await openPartition(context, config.directory, id, limits, config.sizes);
+    });
+    const numDocs = partitions.reduce((sum, p) => sum + p.numDocs, 0);
+    const info = describeIndex(metadata, column, tokenizer, undefined);
+    const opened: OpenedFtsIndex = {
+      info,
+      tokenizer,
+      partitions,
+      numDocs,
+      totalTokens: undefined,
+      directoryBytes: partitions.reduce((sum, p) => sum + p.directoryBytes, indexBytes),
+      cacheNamespace:
+        options.cacheNamespace === undefined
+          ? undefined
+          : JSON.stringify([options.cacheNamespace, metadata.uuid]),
+    };
+    // Retained: file directories only (token sets are cached separately, per partition). The
+    // cache is charged the same bytes the operation reserved.
+    if (cacheKey !== undefined) {
+      options.indexCache?.set(cacheKey, opened, opened.directoryBytes, { priority: 4 });
+    }
+    return opened;
   });
-  const numDocs = partitions.reduce((sum, p) => sum + p.numDocs, 0);
-  const info = describeIndex(metadata, column, tokenizer, undefined);
-  const opened: OpenedFtsIndex = {
-    info,
-    tokenizer,
-    partitions,
-    numDocs,
-    totalTokens: undefined,
-    directoryBytes: partitions.reduce((sum, p) => sum + p.directoryBytes, OPENED_INDEX_BYTES),
-    cacheNamespace:
-      options.cacheNamespace === undefined
-        ? undefined
-        : JSON.stringify([options.cacheNamespace, metadata.uuid]),
-  };
-  // Retained: file directories only (token sets are cached separately, per partition). The
-  // cache is charged the same bytes the operation reserved.
-  if (cacheKey !== undefined) {
-    options.indexCache?.set(cacheKey, opened, opened.directoryBytes, { priority: 4 });
-  }
-  return opened;
 }
 
 /** Retained bytes of an opened index beyond its partitions (settings and totals). */

@@ -50,6 +50,10 @@ export interface InspectedLanceFile {
  */
 const DIRECTORY_BYTES_PER_ENCODED_BYTE = 8;
 const DIRECTORY_BASE_BYTES = 512;
+/** Table entry, decoded range, and their slots and range-read planning records. */
+const DIRECTORY_RANGE_PLAN_BYTES = 192;
+/** Retained global-buffer range and its array slot. */
+const DIRECTORY_GLOBAL_BUFFER_BYTES = 64;
 
 /**
  * Open a self-describing Lance file's directory (schema, column and page metadata).
@@ -69,11 +73,13 @@ export async function inspectLanceFile(
     corrupt("Lance file is smaller than its footer", { path });
   }
   const metadataTail = await readMetadataTail(context, path, fileSize);
+  const rangePlan = context.openReservation();
   try {
     const { footer } = metadataTail;
     if (footer.numGlobalBuffers < 1) {
       corrupt("Self-describing Lance file has no descriptor buffer", { path });
     }
+    rangePlan.grow((footer.numGlobalBuffers + footer.numColumns) * DIRECTORY_RANGE_PLAN_BYTES);
     const globalTableRanges = Array.from({ length: footer.numGlobalBuffers }, (_value, index) => ({
       offset: footer.globalBufferOffsets + index * 16,
       length: 16,
@@ -125,7 +131,9 @@ export async function inspectLanceFile(
       : await context.readRanges(path, metadataRanges, "file_metadata", fileSize);
     try {
       admitDirectory?.(
-        DIRECTORY_BASE_BYTES + totalBytes(metadataRanges) * DIRECTORY_BYTES_PER_ENCODED_BYTE,
+        DIRECTORY_BASE_BYTES +
+          globalBuffers.length * DIRECTORY_GLOBAL_BUFFER_BYTES +
+          totalBytes(metadataRanges) * DIRECTORY_BYTES_PER_ENCODED_BYTE,
       );
       const descriptor = parseFileDescriptor(metadataLease.slice(descriptorRange));
       const columns = columnRanges.map((range) => parseColumnMetadata(metadataLease.slice(range)));
@@ -157,11 +165,10 @@ export async function inspectLanceFile(
       };
     } finally {
       if (metadataLease !== metadataTail.lease) metadataLease.release();
-      metadataTail.lease.release();
     }
-  } catch (cause) {
+  } finally {
     metadataTail.lease.release();
-    throw cause;
+    rangePlan.release();
   }
 }
 
