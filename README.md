@@ -8,6 +8,8 @@ Use it when you want to query lake data without a database server, native module
 JVM, or WASM runtime. LakeQL reads with HTTP range requests, streams results, and
 keeps memory use bounded for serverless and edge workloads.
 
+[LakeQL website](https://lakeql.com/)
+
 ## Install
 
 ```sh
