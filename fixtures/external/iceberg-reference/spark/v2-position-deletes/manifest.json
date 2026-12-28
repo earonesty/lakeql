@@ -5,72 +5,72 @@
   "expectedRecordCount": 2,
   "files": [
     {
-      "path": "warehouse/db/places/data/country=CA/.00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00002.parquet.crc",
-      "sha256": "6af3a6ac471e356ef6c6bb158f097daa558a9918a56aa9bdb623202e57edc19c"
+      "path": "warehouse/db/places/data/country=CA/.00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00002.parquet.crc",
+      "sha256": "49b87d0c4d7e8e7adeb2ba6bc35a9d433b1f2751dfd2ac3e0091409926a636bd"
     },
     {
-      "path": "warehouse/db/places/data/country=CA/00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00002.parquet",
-      "sha256": "4219dd9d56ffa1ec91412506c7d3cc740b83db500ab10dfd0403c0ba29b7c1e2"
+      "path": "warehouse/db/places/data/country=CA/00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00002.parquet",
+      "sha256": "e6109a0ecbbcc1abc4ae8bb2dcfebc7619f751746f78d8feac22d39ea009dd79"
     },
     {
-      "path": "warehouse/db/places/data/country=US/.00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00001.parquet.crc",
-      "sha256": "27e2ceb0f00c9e94f55ad89925df4b394bfbcaa9a0588789280167b425c2dc66"
+      "path": "warehouse/db/places/data/country=US/.00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00001.parquet.crc",
+      "sha256": "b7f50bde9dbe5838da622a2146e3a8736ca35458d0b569bfd65cc968c441775b"
     },
     {
-      "path": "warehouse/db/places/data/country=US/00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00001.parquet",
-      "sha256": "34936b5ec4e3ea4b2a71d17b7e9ecd2c8d3186c058a4ab32d29b2921a2196e46"
+      "path": "warehouse/db/places/data/country=US/00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00001.parquet",
+      "sha256": "cbdf203300a8dee8ae0687b5d7a8b4a18a126b69f68b3062c25d9494b960667e"
     },
     {
-      "path": "warehouse/db/places/metadata/.a5904347-be35-4f1a-8808-56beb6ae63ff-m0.avro.crc",
-      "sha256": "68230c97fe862ba8ac7d3f79b54e53e613242ffd10654a5c6383f264d1f38a44"
+      "path": "warehouse/db/places/metadata/.d93e7b5b-2e80-44b6-afcc-6bba6436b4c1-m0.avro.crc",
+      "sha256": "3dd3df56a5ef7ae4c15a6e8742e857c6bbd370d42963547eb074c7571129e9c0"
     },
     {
-      "path": "warehouse/db/places/metadata/.f33212db-2f38-4730-baf3-584e0d588329-m0.avro.crc",
-      "sha256": "9d2025aa9eb759d093bbfa21f9b6e1320d8ecb458dd18cb1011c8a4dd6559bdc"
+      "path": "warehouse/db/places/metadata/.fe2fcb4b-b8a1-4656-87fa-edab415ca9f6-m0.avro.crc",
+      "sha256": "37fc2992cff7f647780f6001c166e2bf14b24f454ab26e7f0c69732b90ee2bdd"
     },
     {
-      "path": "warehouse/db/places/metadata/.snap-1658189028408841806-1-f33212db-2f38-4730-baf3-584e0d588329.avro.crc",
-      "sha256": "168e4c3179982fc93a1c1c2dc43b6ba6c2281e2d851d5f54671f78fe592991b8"
+      "path": "warehouse/db/places/metadata/.snap-5575201250901272594-1-fe2fcb4b-b8a1-4656-87fa-edab415ca9f6.avro.crc",
+      "sha256": "c0d103322675c56a21ae84fe4cb8837d2b4c3ea89077a11c7f3b2fdfe0f28e78"
     },
     {
-      "path": "warehouse/db/places/metadata/.snap-817670843273595109-1-a5904347-be35-4f1a-8808-56beb6ae63ff.avro.crc",
-      "sha256": "77af1fe48d7e93eb347e18165a7dad3e10f9b0fd49c975e1316ad50e2055287a"
+      "path": "warehouse/db/places/metadata/.snap-9025747353457135690-1-d93e7b5b-2e80-44b6-afcc-6bba6436b4c1.avro.crc",
+      "sha256": "67e0ae81b93160c2412ab7a43ee78ed9cdb125101682738a2eba59e4a9be6f05"
     },
     {
       "path": "warehouse/db/places/metadata/.v1.metadata.json.crc",
-      "sha256": "b62d8f1d6c470c812af553f8dabdb30e9ec6e64f4003ec4e3452c179ea04ab5a"
+      "sha256": "65701c528e7798cb515eed6ca9cc8df83b26f85f48bb093329037bea2fe3405f"
     },
     {
       "path": "warehouse/db/places/metadata/.v2.metadata.json.crc",
-      "sha256": "28fa71f3ba95df1fdc748c36d9d228d276919a6b683b377458529e95031ec8dc"
+      "sha256": "b726bb4d27fe72b2339596969f49df28da47cd7a4170a35ebda0498ccf63bf40"
     },
     {
       "path": "warehouse/db/places/metadata/.version-hint.text.crc",
       "sha256": "c2c8ef290dc044c1ee4c4493ee414742228aebbd78d29c20adfb21e646951bda"
     },
     {
-      "path": "warehouse/db/places/metadata/a5904347-be35-4f1a-8808-56beb6ae63ff-m0.avro",
-      "sha256": "5f61af1bff5aeaf337f8aafae697705d3403719854f12e88b99657b656b2df05"
+      "path": "warehouse/db/places/metadata/d93e7b5b-2e80-44b6-afcc-6bba6436b4c1-m0.avro",
+      "sha256": "eb10fe477684fc80c96ab523c7a3eaab8c518f87a14db39ebd17dd0d08f2e350"
     },
     {
-      "path": "warehouse/db/places/metadata/f33212db-2f38-4730-baf3-584e0d588329-m0.avro",
-      "sha256": "c588bb762ef2fe1e946ccf50ace6ee449d29598fb71ae6fbb033facbde362afa"
+      "path": "warehouse/db/places/metadata/fe2fcb4b-b8a1-4656-87fa-edab415ca9f6-m0.avro",
+      "sha256": "34f150a14dd2c7617e50a0b87625270192bcf93a6c3220cbae6fe07f0afbe73c"
     },
     {
-      "path": "warehouse/db/places/metadata/snap-1658189028408841806-1-f33212db-2f38-4730-baf3-584e0d588329.avro",
-      "sha256": "e10ffad6a794fc26c18858c71e31901dfbf517c7d5ea6ad9faab8fdd6074d378"
+      "path": "warehouse/db/places/metadata/snap-5575201250901272594-1-fe2fcb4b-b8a1-4656-87fa-edab415ca9f6.avro",
+      "sha256": "fc7c63418e21efe26092ffbb9825e68109a031460b025f59d3a18db8c2ebfbaf"
     },
     {
-      "path": "warehouse/db/places/metadata/snap-817670843273595109-1-a5904347-be35-4f1a-8808-56beb6ae63ff.avro",
-      "sha256": "59c09d485556c7bf235f0d43cff59268f838d20047faeb72c34b1c812c124555"
+      "path": "warehouse/db/places/metadata/snap-9025747353457135690-1-d93e7b5b-2e80-44b6-afcc-6bba6436b4c1.avro",
+      "sha256": "50167c6f932fa0bad73966c9477128d6707b1c97a0d4aefaab1b59f8d059450f"
     },
     {
       "path": "warehouse/db/places/metadata/v1.metadata.json",
-      "sha256": "e3197e02c5cce933a7c2c11f77ea277bcbe75f361abc33daa88f09600eb6f895"
+      "sha256": "0c05caa6161444677007cecaed015070fc8a6776cd62a909e45ccdcc01a3e41a"
     },
     {
       "path": "warehouse/db/places/metadata/v2.metadata.json",
-      "sha256": "6ea11bcc51881112250ecfa5edfa114dfa70549d9ac3c1e6223d8f52a2a2c548"
+      "sha256": "24ab29e0d9753a40e399729dca57f5bf85a47aa6632a1d7e4dae6608c585980c"
     },
     {
       "path": "warehouse/db/places/metadata/version-hint.text",
@@ -80,21 +80,21 @@
   "metadataPath": "warehouse/db/places/metadata/v2.metadata.json",
   "snapshots": [
     {
-      "asOfTimestampMs": 1781545573891,
+      "asOfTimestampMs": 1798490624571,
       "expectedFiles": [
-        "warehouse/db/places/data/country=CA/00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00002.parquet",
-        "warehouse/db/places/data/country=US/00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00001.parquet"
+        "warehouse/db/places/data/country=CA/00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00002.parquet",
+        "warehouse/db/places/data/country=US/00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00001.parquet"
       ],
       "expectedRecordCount": 3,
-      "snapshotId": 817670843273595109
+      "snapshotId": 5575201250901272594
     },
     {
-      "asOfTimestampMs": 1781545575432,
+      "asOfTimestampMs": 1798490625452,
       "expectedFiles": [
-        "warehouse/db/places/data/country=US/00000-2-76e7995b-6614-43b4-a7f2-52467e838940-0-00001.parquet"
+        "warehouse/db/places/data/country=US/00000-2-1cb12a47-b839-410a-b205-9d3189768d41-0-00001.parquet"
       ],
       "expectedRecordCount": 2,
-      "snapshotId": 1658189028408841806
+      "snapshotId": 9025747353457135690
     }
   ]
 }
