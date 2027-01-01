@@ -31,22 +31,29 @@ format.
 
 ## Query from JavaScript
 
-Use SQL strings from application code:
+Run this Node.js example against the public Parquet sample used in the
+playground. Save it as `query.mjs` and run `node query.mjs` after installing
+LakeQL.
 
-```ts
+```js
 import { createLake, httpStore } from "lakeql/node";
 
 const lake = createLake({
-  store: httpStore({ baseUrl: "https://example.com/data" }),
+  store: httpStore({ baseUrl: "https://lakeql.com/" }),
 });
 
 const rows = await lake
-  .sql("select store_id, amount from input where amount > $1 limit 100", {
+  .sql("select region, count(*) as orders from input group by region order by region", {
     path: "sales.parquet",
-    parameters: [100],
   })
   .toArray();
+
+console.log(rows);
 ```
+
+The sample has 100 rows. The query returns east, north, south, and west with
+25 orders each. Paste the same SQL into the [browser playground](https://lakeql.com/#playground)
+to run it there.
 
 Or use the builder API:
 
@@ -119,7 +126,7 @@ including compatible multi-file schemas with missing columns filled as `null`.
 | --- | --- | --- |
 | Parquet | `lakeql` | Projected scans, filtering, SQL, aggregation, and bounded object-storage reads. |
 | Iceberg | `lakeql` | Snapshot-aware planning and reads over supported table versions, partitions, and delete files. |
-| Lance | `lakeql-lance` | Snapshot-safe row-ID materialization, BTree equality/range lookup, and IVF_FLAT vector search without native bindings. |
+| Lance | `lakeql-lance` | Snapshot-safe row-ID materialization plus BTree, spatial, full-text, and IVF_FLAT vector lookups without native bindings. |
 | WebGPU | `lakeql-webgpu` | Optional acceleration for supported physical selection, reduction, grouped-reduction, and exact-vector top-k fragments. |
 
 The detailed reference pages are still useful when you need exact behavior:

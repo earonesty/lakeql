@@ -16,8 +16,8 @@ RUN pip install --no-cache-dir \
   "pyarrow==15.0.2"
 
 RUN mkdir -p /opt/iceberg/jars \
-  && curl -fsSL \
-    "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/${ICEBERG_VERSION}/iceberg-spark-runtime-3.5_2.12-${ICEBERG_VERSION}.jar" \
+  && curl -fsSL --retry 5 --retry-max-time 120 \
+    "https://repo.maven.apache.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/${ICEBERG_VERSION}/iceberg-spark-runtime-3.5_2.12-${ICEBERG_VERSION}.jar" \
     -o "/opt/iceberg/jars/iceberg-spark-runtime.jar"
 
 WORKDIR /work

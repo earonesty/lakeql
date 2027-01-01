@@ -81,8 +81,9 @@
             id="source-url"
             spellcheck="false"
             value="__PLAYGROUND_SAMPLE_URL__"
+            aria-describedby="source-hint"
           />
-          <span class="source__hint" id="source-hint">R2 sample · 100 rows</span>
+          <span class="source__hint" id="source-hint">Use <code>input</code> in SQL</span>
         </div>
 
         <div class="err" id="error" hidden></div>
@@ -141,7 +142,7 @@
         <article>
           <h3>Top rows per partition</h3>
           <pre><code>select region, store_id, amount
-from sales.parquet
+from input
 qualify row_number() over (
   partition by region
   order by amount desc, store_id asc
@@ -155,7 +156,7 @@ qualify row_number() over (
     order by amount asc
     rows between 2 preceding and current row
   ) as moving_amount
-from sales.parquet</code></pre>
+from input</code></pre>
         </article>
         <article>
           <h3>Timestamp RANGE frame</h3>

@@ -27,9 +27,7 @@ import {
   or,
 } from "lakeql-core";
 import { httpStore } from "lakeql-http";
-import { createParquetLake } from "lakeql-parquet";
-import { parseSql } from "lakeql-sql";
-import { applyAst } from "./apply-ast.js";
+import { createLake } from "../../packages/lakeql/src/sql.js";
 import "./styles.css";
 
 declare const __LAKEQL_VERSION__: string;
@@ -41,7 +39,7 @@ const installCommand = `npm install lakeql@${__LAKEQL_VERSION__}`;
 const DEFAULTS: Record<Mode, string> = {
   sql: `select region, store_id, amount,
   row_number() over (partition by region order by amount desc, store_id asc) as rank_in_region
-from sales.parquet
+from input
 qualify rank_in_region <= 3
 order by region asc, rank_in_region asc`,
   js: `lake.path("sales.parquet")
@@ -207,64 +205,43 @@ function countingStore(inner: ObjectStore): { store: ObjectStore; stats: Stats }
   return { store, stats };
 }
 
-function resolveSource(raw: string): { baseUrl: string; key: string } {
-  const url = new URL(raw.trim(), window.location.href);
-  const key = url.pathname.split("/").pop() || "data.parquet";
-  const baseUrl = url.href.slice(0, url.href.length - key.length);
-  return { baseUrl, key };
+// A single logical object backs each query mode. Pass the source URL through
+// unchanged so encoded paths and query parameters survive HTTP range reads.
+const sampleKey = "sales.parquet";
+
+function sourceStore(raw: string): ObjectStore {
+  const url = new URL(raw, window.location.href);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("Enter an HTTP or HTTPS URL for a Parquet file.");
+  }
+  const objectUrl = new URL(sampleKey, url.origin);
+  return httpStore({
+    baseUrl: objectUrl.origin,
+    async fetch(request, init) {
+      if (String(request) !== objectUrl.href) {
+        throw new Error("Use the input table to query the configured Parquet file.");
+      }
+      try {
+        return await fetch(url, init);
+      } catch (cause) {
+        throw new Error(
+          "Could not fetch the Parquet file. Check that the URL is reachable and that the server allows this site through CORS.",
+          { cause },
+        );
+      }
+    },
+  });
 }
 
 // ---- run pipelines --------------------------------------------------------
 
 type Row = Record<string, unknown>;
+type Lake = ReturnType<typeof createLake>;
 
-type OrderTerm = { column: string; direction?: "asc" | "desc" };
-
-// Aggregated rows come back fully materialized, so order/limit are applied here
-// rather than through the streaming builder.
-function sortRows(rows: Row[], terms: OrderTerm[]): Row[] {
-  return [...rows].sort((a, b) => {
-    for (const term of terms) {
-      const dir = term.direction === "desc" ? -1 : 1;
-      const av = a[term.column];
-      const bv = b[term.column];
-      if (av === bv) continue;
-      if (av === null || av === undefined) return 1;
-      if (bv === null || bv === undefined) return -1;
-      return (av < bv ? -1 : 1) * dir;
-    }
-    return 0;
-  });
-}
-
-async function runSql(text: string, lake: Lake, key: string): Promise<Row[]> {
-  const ast = { ...parseSql(text), source: key };
-  const aggregates =
-    ast.aggregates && Object.keys(ast.aggregates).length > 0 ? ast.aggregates : undefined;
-  const grouped = (ast.groupBy?.length ?? 0) > 0;
-
-  if (!aggregates && !grouped) {
-    return (await applyAst(lake.path(key), ast).toArray()) as Row[];
-  }
-  if (ast.having) {
-    throw new Error("HAVING is supported by the engine but not yet wired into this playground.");
-  }
-  let base = lake.path(key);
-  if (ast.where) base = base.where(ast.where);
-  let rows = (await base.groupBy(ast.groupBy ?? []).aggregate(aggregates ?? {})) as Row[];
-  if (ast.orderBy) rows = sortRows(rows, ast.orderBy);
-  const offset = ast.offset ?? 0;
-  if (ast.limit !== undefined) rows = rows.slice(offset, offset + ast.limit);
-  else if (offset > 0) rows = rows.slice(offset);
-  return rows;
-}
-
-// A lake whose source is fixed to the resolved key, so the query text's
-// table name is cosmetic and always points at the configured URL.
-function boundLake(lake: Lake, key: string) {
+function boundLake(lake: Lake) {
   return {
-    path: (_name?: string) => lake.path(key),
-    query: (q: Record<string, unknown>) => lake.query({ ...q, from: key } as never),
+    path: (_name?: string) => lake.path(sampleKey),
+    query: (q: Record<string, unknown>) => lake.query({ ...q, from: sampleKey } as never),
   };
 }
 
@@ -288,8 +265,8 @@ const jsScope = {
   or,
 };
 
-async function runJs(code: string, lake: Lake, key: string): Promise<Row[]> {
-  const scope: Record<string, unknown> = { ...jsScope, lake: boundLake(lake, key) };
+async function runJs(code: string, lake: Lake): Promise<Row[]> {
+  const scope: Record<string, unknown> = { ...jsScope, lake: boundLake(lake) };
   const names = Object.keys(scope);
   // The playground evaluates the visitor's own builder expression in a scope
   // limited to the lake and expression helpers — no globals are passed in.
@@ -305,36 +282,41 @@ async function runJs(code: string, lake: Lake, key: string): Promise<Row[]> {
 }
 
 async function run(): Promise<void> {
-  const runBtn = document.getElementById("run");
+  const runBtn = document.querySelector<HTMLButtonElement>("#run");
+  if (runBtn?.disabled) return;
+  if (runBtn) runBtn.disabled = true;
   runBtn?.classList.add("is-busy");
   hideError();
-  docs[mode] = view.state.doc.toString();
 
-  const sourceInput = document.getElementById("source-url") as HTMLInputElement;
-  const { baseUrl, key } = resolveSource(sourceInput.value || __PLAYGROUND_SAMPLE_URL__);
-  const { store, stats } = countingStore(httpStore({ baseUrl }));
-  const lake = createParquetLake({ store });
-
+  const modeAtStart = mode;
+  const text = view.state.doc.toString();
+  docs[modeAtStart] = text;
+  const sourceInput = document.querySelector<HTMLInputElement>("#source-url");
   const started = performance.now();
+  let stats: Stats = { bytes: 0, requests: 0 };
   try {
-    const text = docs[mode];
+    const source = sourceInput?.value.trim() || __PLAYGROUND_SAMPLE_URL__;
+    const counted = countingStore(sourceStore(source));
+    stats = counted.stats;
+    const lake = createLake({ store: counted.store });
     let rows: Row[];
-    if (mode === "sql") {
-      rows = await runSql(text, lake, key);
-    } else if (mode === "json") {
+    if (modeAtStart === "sql") {
+      rows = await lake.sql(text, { path: sampleKey }).toArray();
+    } else if (modeAtStart === "json") {
       const parsed = JSON.parse(text) as Record<string, unknown>;
-      rows = (await lake.query({ ...parsed, from: key } as never).toArray()) as Row[];
+      rows = (await lake.query({ ...parsed, from: sampleKey } as never).toArray()) as Row[];
     } else {
-      rows = await runJs(text, lake, key);
+      rows = await runJs(text, lake);
     }
-    const ms = performance.now() - started;
     renderResult(rows);
-    setGauges(rows.length, stats.bytes, stats.requests, ms);
+    setGauges(rows.length, stats.bytes, stats.requests, performance.now() - started);
   } catch (error) {
+    document.getElementById("result")?.replaceChildren();
     showError(error);
     setGauges(0, stats.bytes, stats.requests, performance.now() - started);
   } finally {
     runBtn?.classList.remove("is-busy");
+    if (runBtn) runBtn.disabled = false;
   }
 }
 
