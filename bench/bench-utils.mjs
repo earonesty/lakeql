@@ -134,21 +134,27 @@ export function fileStore(root) {
       counters.list += 1;
       for (const path of await listFiles(join(root, prefix))) {
         const objectPath = relative(root, path).split(sep).join("/");
-        const info = await stat(path);
-        yield { path: objectPath, size: info.size, lastModified: info.mtime };
+        yield { path: objectPath, ...(await fixtureFileInfo(path)) };
       }
     },
     async head(path) {
       counters.head += 1;
       try {
-        const info = await stat(join(root, path));
-        return { size: info.size, lastModified: info.mtime };
+        return await fixtureFileInfo(join(root, path));
       } catch (error) {
         if (error?.code === "ENOENT") return null;
         throw error;
       }
     },
   };
+}
+
+async function fixtureFileInfo(path) {
+  const info = await stat(path, { bigint: true });
+  // Model versioned objects for local fixtures. Both listings and HEAD need
+  // the same identity so planning and execution can reuse verified metadata.
+  const etag = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  return { size: Number(info.size), lastModified: info.mtime, etag };
 }
 
 export function newStoreCounters() {
